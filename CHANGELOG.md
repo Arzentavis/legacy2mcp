@@ -113,6 +113,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   and some calls, such as `db.run(...)` in JavaScript, then came out read-only
   with their tools selected. If no write follows, the string stays unclassified
   instead of being called a read.
+- **`analyze` reads FastAPI parameters declared with `Annotated`** (#387):
+  `db: Annotated[Session, Depends(get_db)]` is no longer a required tool input,
+  and `limit: Annotated[int, Query(le=100)]` is an integer query parameter.
+  Both were reported as structured objects, so `generate` left the query
+  parameter out of the config, and a tool for a route that requires one always
+  failed. `Security(...)` dependencies are skipped like `Depends(...)`.
 - **Fewer dropped connections for refused HTTP callers.** `legacy2mcp run` over
   HTTP answered a request without a valid token before reading its body, which
   could reset the connection before the caller read the 401. It now reads the

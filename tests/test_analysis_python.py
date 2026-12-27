@@ -108,6 +108,36 @@ def test_fastapi_router_prefix_and_depends_skipped():
     assert result.module.functions[0].is_async
 
 
+def test_fastapi_annotated_params():
+    result = _analyze("r.py", """
+        from typing import Annotated
+        import fastapi
+        from fastapi import Depends, FastAPI, Header, Path, Query, Security
+        app = FastAPI()
+
+        @app.get("/orders/{order_id}")
+        def read(
+            order_id: Annotated[int, Path(ge=1)],
+            db: Annotated[Session, Depends(get_db)],
+            session: Annotated[Session, fastapi.Depends(get_db)],
+            user: Annotated[User, Security(get_user, scopes=["orders"])],
+            status: Annotated[str, Query(min_length=3)],
+            x_token: Annotated[str, Header()],
+            tag: Annotated[str | None, "free text"] = None,
+            limit: Annotated[int, Query(le=100)] = 20,
+            admin=Security(get_user, scopes=["admin"]),
+        ):
+            ...
+    """)
+    assert [(p.name, p.type, p.required, p.location) for p in result.entry_points[0].params] == [
+        ("order_id", "int", True, "path"),
+        ("status", "str", True, "query"),
+        ("x_token", "str", True, "header"),
+        ("tag", "str | None", False, None),
+        ("limit", "int", False, "query"),
+    ]
+
+
 def test_cli_task_and_job_entry_points():
     result = _analyze("jobs.py", """
         import click

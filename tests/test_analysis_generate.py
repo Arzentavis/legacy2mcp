@@ -109,6 +109,31 @@ def test_spring_long_path_parameter(tmp_path, java_type):
     assert result.todos == []
 
 
+def test_fastapi_annotated_params_reach_the_config(tmp_path):
+    (tmp_path / "main.py").write_text(textwrap.dedent("""
+        from typing import Annotated
+        from fastapi import Depends, FastAPI, Query
+        app = FastAPI()
+
+        @app.get("/orders")
+        def search(
+            db: Annotated[Session, Depends(get_db)],
+            status: Annotated[str, Query(min_length=3)],
+            limit: Annotated[int, Query(le=100)] = 20,
+        ):
+            return db.query(Order).filter(Order.status == status).limit(limit).all()
+    """))
+    a = run_analysis(tmp_path)
+    (tool,) = a.tools
+    assert tool.input_schema["required"] == ["status"]
+    result = build_config(a, base_url="http://localhost:8000")
+    assert _endpoints(result)["list_orders"]["params"] == [
+        {"name": "status", "location": "query", "type": "string", "required": True},
+        {"name": "limit", "location": "query", "type": "integer", "required": False},
+    ]
+    assert result.todos == []
+
+
 def test_spring_map_of_all_path_variables_is_not_a_parameter(tmp_path):
     # `vars` receives every path variable; the URL has no `{vars}` to fill.
     (tmp_path / "ItemController.java").write_text(textwrap.dedent('''\

@@ -722,6 +722,25 @@ class _FunctionVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+_FASTAPI_DEPENDENCIES = {"Depends", "Security"}
+_FASTAPI_LOCATIONS = {
+    "Path": "path", "Query": "query", "Header": "header", "Cookie": "cookie", "Body": "body", "Form": "form",
+}
+
+
+def _call_name(node: ast.AST | None) -> str:
+    """`Depends` for `Depends(get_db)` or `fastapi.Depends(get_db)`, "" when it isn't a call."""
+    return (dotted(node.func) or "").split(".")[-1] if isinstance(node, ast.Call) else ""
+
+
+def _split_annotated(annotation: ast.expr | None) -> tuple[ast.expr | None, set[str]]:
+    """`Annotated[int, Query(le=100)]` -> the `int` node and {"Query"}. Any other annotation is kept as is."""
+    if (isinstance(annotation, ast.Subscript) and (dotted(annotation.value) or "").split(".")[-1] == "Annotated"
+            and isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts):
+        return annotation.slice.elts[0], {_call_name(extra) for extra in annotation.slice.elts[1:]}
+    return annotation, set()
+
+
 def _params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Param]:
     args = func.args
     positional = args.posonlyargs + args.args
@@ -731,13 +750,15 @@ def _params(func: ast.FunctionDef | ast.AsyncFunctionDef) -> list[Param]:
     for arg, default in pairs:
         if arg.arg in _SKIP_PARAMS:
             continue
-        if isinstance(default, ast.Call) and (dotted(default.func) or "").split(".")[-1] == "Depends":
+        annotation, extras = _split_annotated(arg.annotation)
+        if _FASTAPI_DEPENDENCIES & {_call_name(default), *extras}:
             continue  # FastAPI dependency injection, not a caller-supplied input
         params.append(
             Param(
                 name=arg.arg,
-                type=ast.unparse(arg.annotation) if arg.annotation is not None else None,
+                type=ast.unparse(annotation) if annotation is not None else None,
                 required=default is None,
+                location=next((_FASTAPI_LOCATIONS[e] for e in sorted(extras) if e in _FASTAPI_LOCATIONS), None),
             )
         )
     return params
